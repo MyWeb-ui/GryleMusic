@@ -30,9 +30,35 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Check Android SDK 35 (runner)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          needed=()
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" ]]; then
+            needed+=("platforms;android-35")
+          fi
+          for tool in aapt2 d8 zipalign apksigner; do
+            if [[ ! -x "$sdk/build-tools/35.0.0/$tool" ]]; then
+              needed+=("build-tools;35.0.0")
+              break
+            fi
+          done
+          if (( ${#needed[@]} )); then
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$manager" ]]; then
+              manager="$(command -v sdkmanager || true)"
+            fi
+            if [[ ! -x "$manager" ]]; then
+              manager="$(find "$sdk/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)"
+            fi
+            [[ -x "$manager" ]] || { echo "::error::sdkmanager missing in $sdk"; exit 1; }
+            "$manager" --sdk_root="$sdk" "${needed[@]}"
+          fi
+          test -f "$sdk/platforms/android-35/android.jar"
+          "$sdk/build-tools/35.0.0/aapt2" version
       - name: Validate game and assets
         run: |
           cd "$ROOT"
