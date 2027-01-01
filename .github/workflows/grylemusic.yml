@@ -1,0 +1,57 @@
+name: GryleMusic Studio APK
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read project source or root ZIP
+        shell: bash
+        run: |
+          if [[ -f GryleMusic-2.1.zip ]]; then
+            mkdir -p "$RUNNER_TEMP/gryle-source"
+            unzip -qo GryleMusic-2.1.zip -d "$RUNNER_TEMP/gryle-source"
+            echo "GRYLE_SRC=$RUNNER_TEMP/gryle-source" >> "$GITHUB_ENV"
+          else
+            test -f build.sh || { echo 'Upload source atau GryleMusic-2.1.zip di root'; exit 1; }
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Android SDK 35
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - name: Rust ARM64
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal --target aarch64-linux-android
+          echo "RUSTUP_TOOLCHAIN=1.85.0" >> "$GITHUB_ENV"
+      - name: Build and verify
+        env:
+          KEY_B64: ${{ secrets.GRYLE_KEY_B64 }}
+          GRYLE_STORE_PASS: ${{ secrets.GRYLE_STORE_PASS }}
+        run: |
+          if [[ -n "$KEY_B64" ]]; then
+            export GRYLE_KEYSTORE="$RUNNER_TEMP/gryle.jks"
+            printf '%s' "$KEY_B64" | base64 -d > "$GRYLE_KEYSTORE"
+          fi
+          cd "${GRYLE_SRC:-$GITHUB_WORKSPACE}"
+          npm ci --no-audit --no-fund
+          bash build.sh
+          cp out/GryleMusic-arm64.apk "$GITHUB_WORKSPACE/GryleMusic-arm64.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GryleMusic-Android
+          path: GryleMusic-arm64.apk
+          if-no-files-found: error
